@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm init:*)",
+      "Bash(npm install:*)",
+      "Bash(npx vite build)",
+      "Bash(dir:*)",
+      "Bash(powershell -Command \"Get-ChildItem ''C:\\\\Users\\\\Harshith\\\\Desktop\\\\SquirrelNutHeist\\\\src'' | Select-Object Name\")",
+      "Bash(node:*)",
+      "Bash(1:*)",
+      "Bash(Get-Content \"C:\\\\Users\\\\Harshith\\\\Desktop\\\\SquirrelNutHeist\\\\src\\\\BackgroundRenderer.js\")",
+      "Bash(Measure-Object -Line)",
+      "Bash(del \"C:\\\\Users\\\\Harshith\\\\Desktop\\\\SquirrelNutHeist\\\\src\\\\items\\\\ZipLine.js\")",
+      "Bash(Remove-Item \"C:\\\\Users\\\\Harshith\\\\Desktop\\\\SquirrelNutHeist\\\\src\\\\items\\\\ZipLine.js\" -Force)",
+      "Bash(powershell -Command:*)",
+      "Bash(npm run build:*)",
+      "Bash(npx vite build:*)",
+      "Bash(timeout 5 npm run dev:*)",
+      "Bash(gh:*)",
+      "Bash(git --version)",
+      "Bash(git remote add:*)",
+      "Bash(git -C \"/c/Users/Harshith/Desktop/SquirrelNutHeist\" rev-parse --show-toplevel)",
+      "Bash(cmd.exe /c \"dir C:\\\\Users\\\\Harshith\\\\Desktop\")",
+      "Bash(cmd.exe /c \"dir C:\\\\Users\\\\Harshith\\\\Desktop\"\")",
+      "Bash(cmd.exe /c \"dir C:\\\\Users\\\\Harshith\")",
+      "Bash(git -C \"C:/Users/Harshith\" remote -v)"
+    ]
+  }
+}

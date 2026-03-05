@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Squirrel Nut Heist</title>
+    <style>
+      /* Hard reset — the game owns every pixel */
+      *, *::before, *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        /* Match the sky gradient top colour so letterbox bars blend in */
+        background: #5EC5F5;
+        /* Prevent iOS bounce / pull-to-refresh */
+        overscroll-behavior: none;
+        touch-action: none;
+      }
+
+      #game-container {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #5EC5F5;
+      }
+
+      #game-canvas {
+        display: block;
+        /* CSS size is set dynamically; pixel size is the virtual resolution × dpr */
+        image-rendering: auto;
+        /* Disable tap highlight on mobile */
+        -webkit-tap-highlight-color: transparent;
+        touch-action: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game-container">
+      <canvas id="game-canvas"></canvas>
+    </div>
+
+    <!--
+      The YouTube Playables SDK is loaded here in production.
+      The real platform replaces this comment with a <script> tag pointing
+      to the real SDK URL. During development, the stub is imported inside
+      main.js so Vite can bundle it cleanly.
+    -->
+
+    <!-- Game entry point (ES module) -->
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
