@@ -101,6 +101,15 @@ function resize() {
 
   viewport = { cssW, cssH, scale, offsetX, offsetY, dpr };
 
+  // Notify toolbar of the new viewport so it can switch layout modes.
+  // gameManager.toolbar may be null if no level is loaded yet — that's fine;
+  // setViewport() is also called inside loadInventory via _buildSlots.
+  if (gameManager?.toolbar) {
+    gameManager.toolbar.setViewport(winW, winH);
+  }
+  // Store viewport dimensions so GameManager can query mobile mode for HUD.
+  gameManager?.setViewportSize(winW, winH);
+
   console.log(
     `[resize] window=${winW}×${winH}  dpr=${dpr}  ` +
     `game=${cssW}×${cssH}  bars=(${offsetX}px L/R, ${offsetY}px T/B)`
@@ -173,14 +182,26 @@ inputHandler.on('tap', ({ x, y }) => {
       const hit = im.trySelect(x, y);
       if (hit) return;  // item is now selected, consume the tap
 
-      // 3. Tap on empty canvas → deselect current item.
-      im.deselect();
+      // 3. If an item is currently selected, deselect it.
+      //    Otherwise treat the tap as "tap anywhere to run".
+      if (im.selectedItem) {
+        im.deselect();
+        return;
+      }
     }
+
+    // 4. Tap on empty canvas with nothing selected → launch simulation.
+    gameManager.launchSimulation();
     return;
   }
 
   if (st === GameState.RUN) {
     gameManager.jumpSquirrel();
+    // Register an undo callback so the double-tap handler can cancel this jump
+    // if a second finger-down arrives within the double-tap window.
+    inputHandler._cancelLastTap = () => {
+      gameManager.cancelLastJump();
+    };
     return;
   }
 

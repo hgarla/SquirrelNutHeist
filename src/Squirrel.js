@@ -115,6 +115,15 @@ export class Squirrel {
     /** Track previous state to detect transitions in external systems */
     this._prevState  = SquirrelState.IDLE;
 
+    /**
+     * Coyote-time counter (seconds).
+     * When the squirrel walks off a ledge into FALLING, this counts up from 0.
+     * While it's below COYOTE_TIME the squirrel can still jump as if grounded.
+     */
+    this._coyoteTimer = 0;
+    /** How long (seconds) after leaving the ground a jump is still allowed */
+    this._COYOTE_TIME = 0.10;
+
     // Target nut jar AABB (set by GameManager before startRun())
     this._nutJar = null;  // { x, y, r }  — radius-based proximity check
 
@@ -146,6 +155,28 @@ export class Squirrel {
   }
 
   /**
+   * Cancel a jump that was triggered this frame (or very recently) before
+   * physics has processed significant movement.  Called by InputHandler when
+   * a second touch-down arrives within the double-tap window, allowing the
+   * game to undo the first-tap jump before flipDirection() runs.
+   *
+   * Only cancels if the squirrel is currently in JUMPING state (i.e. the jump
+   * hasn't yet peaked into FALLING).  If we're already past the peak, the
+   * cancel is a no-op to avoid mid-air weirdness.
+   */
+  cancelJump() {
+    if (this._dead) return;
+    if (this.state !== SquirrelState.JUMPING) return;
+
+    // Restore the pre-jump velocity and re-enter WALKING (or FALLING if somehow
+    // not grounded — the normal state machine will handle the transition).
+    this.vy = 0;
+    this._coyoteTimer = 0; // re-open coyote window so the flip-then-jump still works
+    this._enterState(SquirrelState.WALKING);
+    console.log('[Squirrel] jump cancelled (double-tap)');
+  }
+
+  /**
    * Double-tap — immediately reverses the squirrel's walking direction.
    * Works in any active (non-dead, non-celebrating) state.
    */
@@ -156,18 +187,22 @@ export class Squirrel {
     console.log(`[Squirrel] direction flipped → ${this.direction > 0 ? 'right' : 'left'}`);
   }
 
-  /** Player tap — triggers a jump if grounded (or for a single jump in air). */
+  /** Player tap — triggers a jump if grounded, in bounce, or within coyote window. */
   jump() {
     if (this._dead) return;
+
     const jumpable = (
       this.state === SquirrelState.WALKING  ||
-      this.state === SquirrelState.BOUNCING
+      this.state === SquirrelState.BOUNCING ||
+      // Coyote time: just walked off a ledge but player reacted fast enough
+      (this.state === SquirrelState.FALLING && this._coyoteTimer < this._COYOTE_TIME)
     );
     if (!jumpable) return;
 
     this.vy = JUMP_VY;
-    this._grounded = false;
+    this._grounded      = false;
     this._groundPlatform = null;
+    this._coyoteTimer    = this._COYOTE_TIME; // consume coyote window immediately
     this._enterState(SquirrelState.JUMPING);
     console.log('[Squirrel] jump!');
   }
@@ -230,6 +265,9 @@ export class Squirrel {
     this._resolveHorizontal(terrain);
     this._resolveVertical(terrain);
 
+    // Reset coyote timer while grounded
+    this._coyoteTimer = 0;
+
     // Fell off an edge?
     if (!this._grounded) {
       this._enterState(SquirrelState.FALLING);
@@ -270,6 +308,9 @@ export class Squirrel {
     this._resolveHorizontal(terrain);
     this._resolveVertical(terrain);
 
+    // Tick the coyote-time counter so it runs out after COYOTE_TIME seconds
+    this._coyoteTimer += dt;
+
     // Check nut jar — squirrel can pass through jar zone while falling
     this._checkNutJar();
 
@@ -287,6 +328,9 @@ export class Squirrel {
     this._applyGravity(dt);
     this._resolveHorizontal(terrain);
     this._resolveVertical(terrain);
+
+    // Grounded again after landing — reset coyote counter
+    this._coyoteTimer = 0;
 
     // Check nut jar during bounce — jar might be right at landing spot
     this._checkNutJar();
@@ -445,20 +489,23 @@ export class Squirrel {
       // Broad-phase: horizontal AABB overlap?
       if (right <= box.x || left >= box.x + box.width) continue;
 
-      // Slope-aware surface Y at the squirrel's foot centre
+      // Slope-aware surface Y at the squirrel's foot centre.
+      // If getSurfaceY returns null (wx outside plank span), fall back to AABB top.
       const surfY = (item?.getSurfaceY(this.x)) ?? box.y;
 
-      // Falling down — land on top of item
+      // Falling down — land on top of item.
+      // Use a generous tolerance so that approaching from the side at walking
+      // speed (200 px/s) across even a steep 30° plank is caught reliably.
       if (this.vy >= 0) {
         const distToTop = surfY - this.y;
-        if (distToTop >= -6 && distToTop <= this.vy * (1 / 60) + 8) {
-          if (this.y <= surfY + 8) {
-            this.y  = surfY;
-            this.vy = 0;
-            this._grounded = true;
-            this._groundPlatform = box;
-            break;
-          }
+        // Accept landing if foot is within 12 px above the surface or up to
+        // 20 px below it (accounts for fast descent or large dt steps).
+        if (distToTop >= -12 && distToTop <= 20) {
+          this.y  = surfY;
+          this.vy = 0;
+          this._grounded = true;
+          this._groundPlatform = box;
+          break;
         }
       }
     }
@@ -466,12 +513,13 @@ export class Squirrel {
     if (this._grounded) return;
 
     // Snap check for item boxes (keeps squirrel glued while walking the slope).
-    // Use a larger snap window (20 px) so that:
-    //   - a squirrel walking horizontally from ground onto a flat plank at the
-    //     same height is caught even with small floating-point drift
-    //   - a squirrel walking into a +30° or −30° diagonal plank gets pulled up
-    //     onto the slope smoothly instead of falling into the gap beneath
-    // Only snap upward (surfY <= this.y + 20) to avoid snap-to-ceiling bugs.
+    //
+    // Snap-UP window is 28 px (was 20): allows the squirrel to be pulled up
+    // onto the raised end of a 30° plank when it approaches from the low side,
+    // even if the plank was placed a few pixels off from the terrain edge.
+    //
+    // Snap-DOWN window is 10 px (was 8): a little more forgiving on descent so
+    // the squirrel doesn't pop off the surface on small bumps.
     for (const descriptor of this._itemBoxes) {
       const box  = descriptor.box  ?? descriptor;
       const item = descriptor.item ?? null;
@@ -479,10 +527,10 @@ export class Squirrel {
       if (right <= box.x || left >= box.x + box.width) continue;
       const surfY = (item?.getSurfaceY(this.x)) ?? box.y;
 
-      // Allow snapping up onto a slope (surfY may be above current foot by up
-      // to 20 px), but never snap down by more than 8 px (avoid falling through).
-      const diff = surfY - this.y;  // positive = surface is below, negative = above
-      if (diff >= -20 && diff <= 8 && this.vy >= 0) {
+      // diff > 0  → surface is below foot (snap down)
+      // diff < 0  → surface is above foot (snap up onto slope)
+      const diff = surfY - this.y;
+      if (diff >= -28 && diff <= 10 && this.vy >= 0) {
         this.y  = surfY;
         this.vy = 0;
         this._grounded = true;

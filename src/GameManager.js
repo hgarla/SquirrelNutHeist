@@ -179,6 +179,9 @@ export class GameManager {
     this._BANNER_DUR     = 2.5;   // seconds until it fades
     this._showBanner     = false;
 
+    // "Tap anywhere to run" hint — counts up while in BUILD phase
+    this._tapToRunTimer  = 0;
+
     // "TAP TO JUMP" reminder shown for first 2s of RUN
     this._tapHintTimer   = 0;
     this._TAP_HINT_DUR   = 2.5;
@@ -207,6 +210,10 @@ export class GameManager {
     // Score and progress
     this._score = 0;
 
+    // Viewport CSS dimensions — updated by main.js on resize
+    this._vpW = window.innerWidth  || 1920;
+    this._vpH = window.innerHeight || 1080;
+
     console.log(`[GameManager] initialised in state: ${this._state}`);
   }
 
@@ -222,6 +229,19 @@ export class GameManager {
   get toolbar()      { return this._toolbar; }
   /** Direct access to the LevelManager instance. */
   get levelManager() { return this._levelManager; }
+
+  /** true when the viewport is narrow enough to use the mobile vertical toolbar */
+  get isMobile()     { return this._vpW <= 900; }
+
+  /**
+   * Called by main.js on every resize so HUD elements can adapt.
+   * @param {number} cssW
+   * @param {number} cssH
+   */
+  setViewportSize(cssW, cssH) {
+    this._vpW = cssW;
+    this._vpH = cssH;
+  }
 
   // ─── Transition API ──────────────────────────────────────────────────────────
 
@@ -272,6 +292,15 @@ export class GameManager {
     const wasGrounded = this._squirrel?.isGrounded;
     this._squirrel?.jump();
     if (wasGrounded) this._audio.playSquirrelJump();
+  }
+
+  /**
+   * Cancel the most recent jump — called by the double-tap handler to undo
+   * the jump that the first tap triggered before the second tap arrived.
+   * Safe to call at any time; Squirrel.cancelJump() is a no-op if not jumping.
+   */
+  cancelLastJump() {
+    this._squirrel?.cancelJump();
   }
 
   /** Double-tap: flip the squirrel's walking direction. */
@@ -397,6 +426,9 @@ export class GameManager {
     this._toolbar   = new Toolbar(this._itemManager, this._input);
     this._runButton = new RunButton(this, this._input);
 
+    // Tell toolbar the current viewport so it picks the right layout immediately
+    this._toolbar.setViewport(this._vpW, this._vpH);
+
     if (levelDef.items) {
       this._toolbar.loadInventory(levelDef.items);
     }
@@ -406,8 +438,9 @@ export class GameManager {
     this._particles.clear();
 
     // Show level name banner
-    this._showBanner  = true;
-    this._bannerTimer = 0;
+    this._showBanner    = true;
+    this._bannerTimer   = 0;
+    this._tapToRunTimer = 0;
 
     console.log(
       `[GameManager] Loaded level ${levelDef.id} "${levelDef.name}" ` +
@@ -692,6 +725,7 @@ export class GameManager {
     // ── 8. Toolbar (BUILD only) ──────────────────────────────────────────────
     if (isBuild && this._toolbar) {
       this._toolbar.draw(ctx, dt);
+      this._tapToRunTimer += dt;
     }
 
     // ── 9. Confetti (LEVEL_COMPLETE) ─────────────────────────────────────────
@@ -835,14 +869,13 @@ export class GameManager {
   _drawBuildHUD(ctx, { width, height }) {
     const levelDef  = this._levelManager.currentLevel;
     const levelName = levelDef ? levelDef.name : `Level ${this._levelIndex + 1}`;
+    const mobile    = this.isMobile;
 
     ctx.save();
 
     // Top-left level badge — hidden while the level banner is animating in
-    // (the banner already shows the same info, so we avoid double-display)
     if (!this._showBanner) {
       this._panel(ctx, 20, 20, 420, 64, 14, 'rgba(20,40,10,0.78)');
-      // Accent bar on left edge
       ctx.fillStyle = '#F4D03F';
       ctx.fillRect(20, 20, 5, 64);
       ctx.fillStyle    = '#F4D03F';
@@ -855,19 +888,92 @@ export class GameManager {
       ctx.fillText(levelName, 38, 66);
     }
 
-    // Subtle hint rendered INSIDE the toolbar strip (below the slot cards)
-    // — two short icon+text hints, one on each side of the slot row
-    const hintY   = height - 22;  // near the very bottom of the screen
-    const hintSize = Math.round(height * 0.022);
+    if (!mobile) {
+      // Desktop: hint text inside the bottom toolbar strip
+      const hintY    = height - 22;
+      const hintSize = Math.round(height * 0.022);
 
-    ctx.fillStyle    = 'rgba(255,240,200,0.55)';
-    ctx.font         = `${hintSize}px system-ui, sans-serif`;
-    ctx.textAlign    = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('↕ drag to place', 28, hintY);
+      ctx.fillStyle    = 'rgba(255,240,200,0.55)';
+      ctx.font         = `${hintSize}px system-ui, sans-serif`;
+      ctx.textAlign    = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('↕ drag to place', 28, hintY);
 
-    ctx.textAlign    = 'right';
-    ctx.fillText('tap placed item to rotate / remove ↩', width - 28, hintY);
+      ctx.textAlign    = 'right';
+      // Keep hint text left of the run button area — stop before right edge
+      ctx.fillText('tap placed item to rotate / remove ↩', width - 28, hintY);
+    } else {
+      // Mobile: single compact hint near the bottom-left (away from right toolbar)
+      const hintY    = height - 28;
+      const hintSize = Math.round(height * 0.024);
+
+      ctx.fillStyle    = 'rgba(255,240,200,0.60)';
+      ctx.font         = `${hintSize}px system-ui, sans-serif`;
+      ctx.textAlign    = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('↕ drag to place  •  tap item to edit', 20, hintY);
+    }
+
+    // ── "Tap anywhere to run" badge ──────────────────────────────────────────
+    // Fades in after 1 s (so it doesn't compete with the level banner).
+    // Breathes in/out continuously so the eye is drawn to it.
+    const t         = this._tapToRunTimer;
+    const FADE_IN_S = 1.0;   // start fading in after 1 s
+    const FADE_DUR  = 0.5;   // fade-in duration
+
+    // Clamp to 0–1 fade-in envelope
+    const fadeIn    = Math.min(Math.max((t - FADE_IN_S) / FADE_DUR, 0), 1);
+    if (fadeIn > 0) {
+      // Gentle breathing: alpha oscillates between 0.55 and 1.0
+      const breath = 0.55 + 0.45 * (Math.sin(t * 2.2) * 0.5 + 0.5);
+      const alpha  = fadeIn * breath;
+
+      const cx     = mobile ? (width - 160) / 2 : width / 2;
+      const cy     = height / 2 + 200;
+      const badgeW = 420;
+      const badgeH = 62;
+      const badgeR = 18;
+      const bx     = cx - badgeW / 2;
+      const by     = cy - badgeH / 2;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      // Soft drop-shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      _rrectPath(ctx, bx + 3, by + 5, badgeW, badgeH, badgeR);
+      ctx.fill();
+
+      // Badge background
+      this._panel(ctx, bx, by, badgeW, badgeH, badgeR, 'rgba(10,30,10,0.82)');
+
+      // Gold border — brightness pulses with the breath
+      ctx.strokeStyle = `rgba(255,210,50,${0.4 + 0.35 * breath})`;
+      ctx.lineWidth   = 2;
+      _rrectPath(ctx, bx, by, badgeW, badgeH, badgeR);
+      ctx.stroke();
+
+      // Triangle play icon
+      const iconX = bx + 30;
+      const iconY = cy;
+      const iconS = 14;
+      ctx.fillStyle = '#F4D03F';
+      ctx.beginPath();
+      ctx.moveTo(iconX,          iconY - iconS);
+      ctx.lineTo(iconX + iconS * 1.6, iconY);
+      ctx.lineTo(iconX,          iconY + iconS);
+      ctx.closePath();
+      ctx.fill();
+
+      // Label
+      ctx.fillStyle    = '#DDEEFF';
+      ctx.font         = `bold ${Math.round(height * 0.034)}px system-ui, sans-serif`;
+      ctx.textAlign    = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Tap anywhere to run!', cx + 14, cy + 1);
+
+      ctx.restore();
+    }
 
     ctx.restore();
   }

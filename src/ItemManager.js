@@ -55,6 +55,20 @@ export class ItemManager {
 
     /** The currently selected placed item */
     this._selected = null;
+
+    /**
+     * When the active drag was started by a touch event, this is the raw
+     * finger position (no offset applied).  null for mouse drags.
+     * We keep the raw finger Y so we can draw the connector line.
+     */
+    this._touchFingerX = null;
+    this._touchFingerY = null;
+
+    /**
+     * Virtual-pixel offset applied to the dragged item's Y position when
+     * dragging via touch, so the item appears above the finger.
+     */
+    this._TOUCH_OFFSET_Y = 90;
   }
 
   // ─── Public API ─────────────────────────────────────────────────────────────
@@ -65,12 +79,16 @@ export class ItemManager {
   /** The item being dragged (or null). */
   get dragging() { return this._dragging; }
 
+  /** The currently selected placed item (or null). */
+  get selectedItem() { return this._selected; }
+
   /**
    * Begin dragging an item that came from the toolbar or from a placed item.
-   * @param {import('./Item.js').Item} item   — item to drag
-   * @param {number}                  wx, wy — initial world position
+   * @param {import('./Item.js').Item} item      — item to drag
+   * @param {number}                  wx, wy    — initial world position (finger/cursor)
+   * @param {boolean}                 [isTouch] — true when initiated by a touch event
    */
-  startDrag(item, wx, wy) {
+  startDrag(item, wx, wy, isTouch = false) {
     // Deselect any previously selected item
     if (this._selected) {
       this._selected.selected = false;
@@ -83,33 +101,55 @@ export class ItemManager {
     item.placed   = false;
     item.dragging = true;
     item.alpha    = 0.55;
-    item.x        = wx;
-    item.y        = wy;
+
+    // For touch drags: position the item above the finger; track raw finger pos.
+    if (isTouch) {
+      this._touchFingerX = wx;
+      this._touchFingerY = wy;
+      item.x = wx;
+      item.y = wy - this._TOUCH_OFFSET_Y;
+    } else {
+      this._touchFingerX = null;
+      this._touchFingerY = null;
+      item.x = wx;
+      item.y = wy;
+    }
 
     this._dragging  = item;
-    this._dragX     = wx;
-    this._dragY     = wy;
-    this._dragValid = this._isValidPlacement(item, wx, wy);
+    this._dragX     = item.x;
+    this._dragY     = item.y;
+    this._dragValid = this._isValidPlacement(item, item.x, item.y);
   }
 
   /**
    * Update the drag position.
-   * @param {number} wx, wy — current world pointer position
+   * @param {number} wx, wy — current world pointer/finger position
    */
   moveDrag(wx, wy) {
     if (!this._dragging) return;
-    this._dragging.x = wx;
-    this._dragging.y = wy;
-    this._dragX      = wx;
-    this._dragY      = wy;
-    this._dragValid  = this._isValidPlacement(this._dragging, wx, wy);
+
+    if (this._touchFingerX !== null) {
+      // Touch: keep the item offset above the finger
+      this._touchFingerX     = wx;
+      this._touchFingerY     = wy;
+      this._dragging.x = wx;
+      this._dragging.y = wy - this._TOUCH_OFFSET_Y;
+    } else {
+      this._dragging.x = wx;
+      this._dragging.y = wy;
+    }
+
+    this._dragX     = this._dragging.x;
+    this._dragY     = this._dragging.y;
+    this._dragValid = this._isValidPlacement(this._dragging, this._dragX, this._dragY);
   }
 
   /**
-   * End the drag — place the item if valid, otherwise return it to caller
-   * (caller is responsible for putting it back in the toolbar).
+   * End the drag — place the item if valid, otherwise return it to caller.
+   * For touch drags the placement position is the OFFSET (visual) position,
+   * not the raw finger position.
    *
-   * @param {number} wx, wy — final drop position
+   * @param {number} wx, wy — final raw pointer/finger position
    * @returns {{ placed: boolean, item: import('./Item.js').Item }}
    */
   endDrag(wx, wy) {
@@ -120,15 +160,22 @@ export class ItemManager {
     item.dragging  = false;
     item.alpha     = 1.0;
 
-    const valid = this._isValidPlacement(item, wx, wy);
+    // Resolve final placement at the visual (offset) position for touch drags
+    const placeX = this._touchFingerX !== null ? wx              : wx;
+    const placeY = this._touchFingerX !== null ? wy - this._TOUCH_OFFSET_Y : wy;
+
+    this._touchFingerX = null;
+    this._touchFingerY = null;
+
+    const valid = this._isValidPlacement(item, placeX, placeY);
     if (valid) {
-      item.x      = wx;
-      item.y      = wy;
+      item.x      = placeX;
+      item.y      = placeY;
       item.placed = true;
-      item._placeTimer = null;  // reset pop animation so it plays on each placement
+      item._placeTimer = null;
       this._placed.push(item);
       getAudioManager().playItemPlace();
-      console.log(`[ItemManager] placed ${item.type} at (${Math.round(wx)}, ${Math.round(wy)})`);
+      console.log(`[ItemManager] placed ${item.type} at (${Math.round(placeX)}, ${Math.round(placeY)})`);
       return { placed: true, item };
     } else {
       item.placed = false;
@@ -252,9 +299,11 @@ export class ItemManager {
       const surfY = item.getSurfaceY(squirrel.x) ?? box.y;
 
       // ── Landing on top ──
+      // Generous tolerance: accept if foot is within 12 px above surface or
+      // up to 20 px below (handles fast descent and large dt steps).
       if (squirrel.vy >= 0) {
         const distToTop = surfY - sqB;
-        if (distToTop >= -6 && distToTop <= squirrel.vy * dt + 8) {
+        if (distToTop >= -12 && distToTop <= 20) {
           squirrel.y  = surfY;
           squirrel.vy = 0;
           squirrel._grounded = true;
@@ -263,12 +312,12 @@ export class ItemManager {
       }
 
       // ── Snap grounded (wider window for slopes and walk-on transitions) ──
-      // Uses a 20 px upward snap so the squirrel can walk onto a diagonal plank
-      // from the lower end without first falling off the platform edge.
-      // The downward snap is kept small (8 px) to avoid tunnelling.
+      // 28 px upward snap: squirrel walks from low end up onto a 30° plank
+      // even if the plank is placed a few pixels off the terrain edge.
+      // 10 px downward snap: slightly more forgiving on gentle descent.
       if (!squirrel._grounded && squirrel.vy >= 0) {
         const diff = surfY - sqB;  // positive = surface below foot, negative = above
-        if (diff >= -20 && diff <= 8) {
+        if (diff >= -28 && diff <= 10) {
           squirrel.y  = surfY;
           squirrel.vy = 0;
           squirrel._grounded = true;
@@ -312,7 +361,74 @@ export class ItemManager {
       if (typeof this._dragging.drawPlacementPreview === 'function') {
         this._dragging.drawPlacementPreview(ctx, this._dragValid);
       }
+
+      // Touch-specific: draw a dotted connector from finger tip to item centre,
+      // plus a small crosshair at the item's actual placement point.
+      if (this._touchFingerX !== null) {
+        this._drawTouchConnector(ctx);
+      }
     }
+  }
+
+  /**
+   * Draw a thin dotted line from the finger position down to the item centre,
+   * and a small crosshair at the item (visual placement point).
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _drawTouchConnector(ctx) {
+    const ix = this._dragging.x;   // item centre (offset / visual position)
+    const iy = this._dragging.y;
+    const fx = this._touchFingerX; // raw finger position
+    const fy = this._touchFingerY;
+
+    ctx.save();
+
+    // ── Dotted connector line ────────────────────────────────────────────────
+    ctx.beginPath();
+    ctx.moveTo(ix, iy);
+    ctx.lineTo(fx, fy);
+    ctx.setLineDash([6, 5]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth   = 2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // ── Crosshair at item placement point ────────────────────────────────────
+    const cr = 10;  // crosshair arm length
+    const valid = this._dragValid;
+    const crossColor = valid ? 'rgba(80,255,80,0.90)' : 'rgba(255,80,80,0.90)';
+
+    // Outer glow
+    ctx.beginPath();
+    ctx.arc(ix, iy, cr + 3, 0, Math.PI * 2);
+    ctx.strokeStyle = valid ? 'rgba(0,200,0,0.25)' : 'rgba(200,0,0,0.25)';
+    ctx.lineWidth   = 6;
+    ctx.stroke();
+
+    // Circle
+    ctx.beginPath();
+    ctx.arc(ix, iy, cr, 0, Math.PI * 2);
+    ctx.strokeStyle = crossColor;
+    ctx.lineWidth   = 2;
+    ctx.stroke();
+
+    // Cross lines
+    ctx.beginPath();
+    ctx.moveTo(ix - cr - 4, iy);
+    ctx.lineTo(ix + cr + 4, iy);
+    ctx.moveTo(ix, iy - cr - 4);
+    ctx.lineTo(ix, iy + cr + 4);
+    ctx.strokeStyle = crossColor;
+    ctx.lineWidth   = 2;
+    ctx.stroke();
+
+    // ── Small dot at fingertip ───────────────────────────────────────────────
+    ctx.beginPath();
+    ctx.arc(fx, fy, 5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.40)';
+    ctx.fill();
+
+    ctx.restore();
   }
 
   // ─── Private helpers ──────────────────────────────────────────────────────

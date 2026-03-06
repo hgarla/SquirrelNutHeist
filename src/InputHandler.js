@@ -31,12 +31,60 @@ export class InputHandler {
     this._lastPos = null;       // virtual coords of most recent move
     this._totalDelta = null;    // accumulated { dx, dy } since dragStart
 
+    /**
+     * true when the current (or most recently completed) drag was initiated by
+     * a touch event rather than a mouse event.  Consumers can use this to apply
+     * a finger-offset so the dragged item appears above the fingertip.
+     */
+    this._isTouchDrag = false;
+
     // Drag-vs-tap threshold in virtual pixels
     this._TAP_THRESHOLD = 12;
 
-    // Double-tap detection — two taps within this window (ms) count as a double-tap
+    /**
+     * Double-tap detection window (ms).
+     * Strategy:
+     *   finger-up  (small move) → emit 'tap' IMMEDIATELY, record _lastTapTime,
+     *                             start a cleanup timer to clear _lastTapTime
+     *                             after _DOUBLE_TAP_MS.
+     *   finger-down (touch only, within window) → cancel cleanup timer,
+     *                             call _cancelLastTap() to undo the just-fired
+     *                             tap's game effect, emit 'doubleTap'.
+     *
+     * Because 'tap' is emitted with ZERO delay, jumps feel instant.
+     * The doubleTap path calls _cancelLastTap() BEFORE the next physics frame
+     * so the jump triggered by the first tap is rolled back.
+     * Mouse double-click detection is intentionally omitted (touch-only feature).
+     */
     this._DOUBLE_TAP_MS = 300;
+
+    /**
+     * Timestamp (from performance.now()) of the most recent qualifying tap.
+     * Reset to 0 after _DOUBLE_TAP_MS has elapsed.
+     */
     this._lastTapTime = 0;
+
+    /**
+     * setTimeout handle used only to clear _lastTapTime after the double-tap
+     * window expires.  This is a cleanup timer, NOT a delay — the tap fires
+     * immediately, this just closes the detection window afterwards.
+     */
+    this._pendingTapTimer = null;
+
+    /**
+     * Optional function registered by consumers (main.js) to undo the game
+     * effect of the most recent tap (e.g. cancel a just-triggered jump).
+     * Called when a second finger-down arrives within _DOUBLE_TAP_MS.
+     * Set to null after being consumed or after the window expires.
+     */
+    this._cancelLastTap = null;
+
+    /**
+     * Set to true when a double-tap is detected in _handleDown so that the
+     * second finger-up's tap event is suppressed (otherwise the second lift
+     * would fire another jump immediately after the direction flip).
+     */
+    this._suppressNextTap = false;
 
     this._bindEvents();
   }
@@ -76,14 +124,21 @@ export class InputHandler {
 
   /** Remove all DOM event listeners (call on teardown). */
   destroy() {
+    if (this._pendingTapTimer !== null) {
+      clearTimeout(this._pendingTapTimer);
+      this._pendingTapTimer = null;
+    }
+    this._cancelLastTap = null;
+    this._lastTapTime   = 0;
+
     const c = this._canvas;
-    c.removeEventListener('mousedown', this._onMouseDown);
-    c.removeEventListener('mousemove', this._onMouseMove);
-    c.removeEventListener('mouseup', this._onMouseUp);
-    c.removeEventListener('mouseleave', this._onMouseLeave);
-    c.removeEventListener('touchstart', this._onTouchStart);
-    c.removeEventListener('touchmove', this._onTouchMove);
-    c.removeEventListener('touchend', this._onTouchEnd);
+    c.removeEventListener('mousedown',   this._onMouseDown);
+    c.removeEventListener('mousemove',   this._onMouseMove);
+    c.removeEventListener('mouseup',     this._onMouseUp);
+    c.removeEventListener('mouseleave',  this._onMouseLeave);
+    c.removeEventListener('touchstart',  this._onTouchStart);
+    c.removeEventListener('touchmove',   this._onTouchMove);
+    c.removeEventListener('touchend',    this._onTouchEnd);
     c.removeEventListener('touchcancel', this._onTouchEnd);
     this._listeners.clear();
   }
@@ -110,16 +165,58 @@ export class InputHandler {
     return this._viewport.toVirtual(cx, cy);
   }
 
-  _handleDown(clientX, clientY) {
+  /**
+   * Called on every pointer-down (mouse or touch).
+   * For TOUCH: also checks if this is the second tap of a double-tap sequence.
+   * @param {boolean} isTouch — true only for touchstart events
+   */
+  _handleDown(clientX, clientY, isTouch = false) {
     const pos = this._toVirtual(clientX, clientY);
-    this._isDown = true;
-    this._downPos = pos;
-    this._lastPos = pos;
-    this._totalDelta = { dx: 0, dy: 0 };
-    this._emit('dragStart', { x: pos.x, y: pos.y });
+
+    // ── Double-tap detection (touch only) ────────────────────────────────────
+    // If a previous tap was recorded within _DOUBLE_TAP_MS, this finger-down
+    // is the start of a double-tap.  Cancel the cleanup timer, undo the last
+    // tap's game effect, and emit doubleTap instead.
+    if (this._lastTapTime > 0) {
+      const elapsed = performance.now() - this._lastTapTime;
+      if (elapsed <= this._DOUBLE_TAP_MS) {
+        // Cancel the window-cleanup timer
+        if (this._pendingTapTimer !== null) {
+          clearTimeout(this._pendingTapTimer);
+          this._pendingTapTimer = null;
+        }
+        // Undo the game effect of the first tap (e.g. cancel the jump)
+        this._cancelLastTap?.();
+        this._cancelLastTap = null;
+        this._lastTapTime   = 0;
+
+        // Emit doubleTap
+        this._emit('doubleTap', { x: pos.x, y: pos.y });
+
+        // Suppress the tap that the second finger-up would otherwise emit
+        this._suppressNextTap = true;
+
+        // Still set up drag state so the second finger-up is handled correctly
+        this._isDown      = true;
+        this._isTouchDrag = isTouch;
+        this._downPos     = pos;
+        this._lastPos     = pos;
+        this._totalDelta  = { dx: 0, dy: 0 };
+        this._emit('dragStart', { x: pos.x, y: pos.y, isTouch });
+        return;
+      }
+    }
+
+    // Normal pointer-down
+    this._isDown      = true;
+    this._isTouchDrag = isTouch;
+    this._downPos     = pos;
+    this._lastPos     = pos;
+    this._totalDelta  = { dx: 0, dy: 0 };
+    this._emit('dragStart', { x: pos.x, y: pos.y, isTouch });
   }
 
-  _handleMove(clientX, clientY) {
+  _handleMove(clientX, clientY, isTouch = false) {
     const pos = this._toVirtual(clientX, clientY);
     const prev = this._lastPos ?? pos;
     const dx = pos.x - prev.x;
@@ -130,7 +227,7 @@ export class InputHandler {
     if (this._isDown) {
       this._totalDelta.dx += dx;
       this._totalDelta.dy += dy;
-      this._emit('dragMove', { x: pos.x, y: pos.y, dx, dy });
+      this._emit('dragMove', { x: pos.x, y: pos.y, dx, dy, isTouch: this._isTouchDrag });
     }
   }
 
@@ -143,7 +240,7 @@ export class InputHandler {
     const dx = pos.x - prev.x;
     const dy = pos.y - prev.y;
     this._lastPos = pos;
-    this._isDown = false;
+    this._isDown  = false;
 
     const dist = Math.hypot(totalDx, totalDy);
 
@@ -154,24 +251,44 @@ export class InputHandler {
       dy,
       totalDx,
       totalDy,
+      isTouch: this._isTouchDrag,
     });
 
-    // If the pointer barely moved, treat it as a tap (or double-tap)
+    // If the pointer barely moved, it's a tap.
+    //
+    // Single-tap is emitted IMMEDIATELY with zero delay so jumps feel instant.
+    // We also open a _DOUBLE_TAP_MS window: if a second finger-down arrives
+    // within that window, _handleDown() will cancel the tap's game effect and
+    // emit doubleTap instead.
     if (dist < this._TAP_THRESHOLD) {
-      const now = performance.now();
-      const timeSinceLast = now - this._lastTapTime;
-      if (timeSinceLast < this._DOUBLE_TAP_MS) {
-        // Double-tap detected — emit doubleTap instead of a second tap
-        this._lastTapTime = 0; // reset so a triple-tap doesn't re-trigger
-        this._emit('doubleTap', { x: pos.x, y: pos.y });
+      // Clear any stale pending window from a previous tap
+      if (this._pendingTapTimer !== null) {
+        clearTimeout(this._pendingTapTimer);
+        this._pendingTapTimer = null;
+      }
+
+      // Suppress the tap from the second lift of a double-tap sequence
+      if (this._suppressNextTap) {
+        this._suppressNextTap = false;
       } else {
-        this._lastTapTime = now;
+        // Emit tap instantly — zero latency
         this._emit('tap', { x: pos.x, y: pos.y });
+
+        // Open the double-tap detection window
+        this._lastTapTime = performance.now();
+
+        // Schedule cleanup of the window after _DOUBLE_TAP_MS
+        this._pendingTapTimer = setTimeout(() => {
+          this._pendingTapTimer = null;
+          this._cancelLastTap   = null;
+          this._lastTapTime     = 0;
+        }, this._DOUBLE_TAP_MS);
       }
     }
 
-    this._downPos = null;
-    this._totalDelta = null;
+    this._isTouchDrag = false;
+    this._downPos     = null;
+    this._totalDelta  = null;
   }
 
   // ─── Mouse handlers ────────────────────────────────────────────────────────
@@ -181,12 +298,12 @@ export class InputHandler {
     // they can be removed by destroy().
     this._onMouseDown = (e) => {
       e.preventDefault();
-      this._handleDown(e.clientX, e.clientY);
+      this._handleDown(e.clientX, e.clientY, false);  // isTouch = false
     };
 
     this._onMouseMove = (e) => {
       e.preventDefault();
-      this._handleMove(e.clientX, e.clientY);
+      this._handleMove(e.clientX, e.clientY, false);
     };
 
     this._onMouseUp = (e) => {
@@ -205,13 +322,13 @@ export class InputHandler {
     this._onTouchStart = (e) => {
       e.preventDefault();
       const t = e.changedTouches[0];
-      this._handleDown(t.clientX, t.clientY);
+      this._handleDown(t.clientX, t.clientY, true);   // isTouch = true
     };
 
     this._onTouchMove = (e) => {
       e.preventDefault();
       const t = e.changedTouches[0];
-      this._handleMove(t.clientX, t.clientY);
+      this._handleMove(t.clientX, t.clientY, true);
     };
 
     this._onTouchEnd = (e) => {
@@ -223,14 +340,14 @@ export class InputHandler {
     const opts = { passive: false };
     const c = this._canvas;
 
-    c.addEventListener('mousedown', this._onMouseDown, opts);
-    c.addEventListener('mousemove', this._onMouseMove, opts);
-    c.addEventListener('mouseup', this._onMouseUp, opts);
-    c.addEventListener('mouseleave', this._onMouseLeave, opts);
+    c.addEventListener('mousedown',   this._onMouseDown,  opts);
+    c.addEventListener('mousemove',   this._onMouseMove,  opts);
+    c.addEventListener('mouseup',     this._onMouseUp,    opts);
+    c.addEventListener('mouseleave',  this._onMouseLeave, opts);
 
-    c.addEventListener('touchstart', this._onTouchStart, opts);
-    c.addEventListener('touchmove', this._onTouchMove, opts);
-    c.addEventListener('touchend', this._onTouchEnd, opts);
-    c.addEventListener('touchcancel', this._onTouchEnd, opts);
+    c.addEventListener('touchstart',  this._onTouchStart, opts);
+    c.addEventListener('touchmove',   this._onTouchMove,  opts);
+    c.addEventListener('touchend',    this._onTouchEnd,   opts);
+    c.addEventListener('touchcancel', this._onTouchEnd,   opts);
   }
 }
