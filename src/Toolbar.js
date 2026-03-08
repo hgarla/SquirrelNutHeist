@@ -40,17 +40,18 @@ const LABEL_H     = 28;
 
 // ─── MOBILE (vertical) toolbar geometry (virtual px) ─────────────────────────
 // The panel sits on the RIGHT edge of the 1920-wide virtual canvas.
-const MV_W          = 150;        // panel width
-const MV_X          = 1920 - MV_W; // panel left edge  (= 1770)
-const MV_SLOT_W     = 130;        // card width inside panel
-const MV_SLOT_H     = 130;        // card height (square)
-const MV_SLOT_PAD   = 12;         // vertical gap between cards
+// Wide enough that it forms a clearly separate side-panel, not an overlay.
+const MV_W          = 260;          // panel width
+const MV_X          = 1920 - MV_W;  // panel left edge  (= 1660)
+const MV_SLOT_W     = 220;          // card width inside panel
+const MV_SLOT_H     = 220;          // card height (square)
+const MV_SLOT_PAD   = 16;           // vertical gap between cards
 const MV_SLOT_OFF_X = (MV_W - MV_SLOT_W) / 2; // horizontal centering
-const MV_SLOT_RADIUS = 14;
-const MV_ICON_SCALE  = 0.92;
-const MV_LABEL_H     = 26;
+const MV_SLOT_RADIUS = 20;
+const MV_ICON_SCALE  = 1.10;        // larger icon to fill the bigger card
+const MV_LABEL_H     = 36;          // taller label strip
 // First slot starts this many virtual px from the top
-const MV_SLOT_START_Y = 20;
+const MV_SLOT_START_Y = 24;
 
 // ─── Palette ─────────────────────────────────────────────────────────────────
 const C = {
@@ -421,7 +422,7 @@ export class Toolbar {
     ctx.fill();
 
     ctx.fillStyle    = C.labelShadow;
-    ctx.font         = 'bold 12px system-ui, sans-serif';
+    ctx.font         = 'bold 16px system-ui, sans-serif';
     ctx.textAlign    = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(entry.label, iconCX + 1, labelY + 1);
@@ -429,9 +430,9 @@ export class Toolbar {
     ctx.fillText(entry.label, iconCX, labelY);
 
     // ── Count badge (top-right corner) ───────────────────────────────────────
-    const bx = s.x + MV_SLOT_W - 16;
-    const by = sy + 16;
-    const br = 15;
+    const bx = s.x + MV_SLOT_W - 20;
+    const by = sy + 20;
+    const br = 18;
 
     ctx.beginPath();
     ctx.arc(bx, by, br, 0, Math.PI * 2);
@@ -442,7 +443,7 @@ export class Toolbar {
     ctx.stroke();
 
     ctx.fillStyle    = C.badgeText;
-    ctx.font         = 'bold 14px system-ui, sans-serif';
+    ctx.font         = 'bold 17px system-ui, sans-serif';
     ctx.textAlign    = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(`×${entry.count}`, bx, by + 1);

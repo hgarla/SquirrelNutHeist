@@ -64,16 +64,28 @@ function toVirtual(cx, cy) {
 
 /** Recalculate canvas size & letterboxing for the current window dimensions. */
 function resize() {
-  const dpr = window.devicePixelRatio || 1;
+  const dpr  = window.devicePixelRatio || 1;
   const winW = window.innerWidth;
   const winH = window.innerHeight;
 
-  // ── Contain mode: scale so the full virtual 1920×1080 rect is always visible.
-  // No game content is ever clipped.  Any leftover space (bars) is painted to
-  // match the scene background so the bars are invisible.
+  const isMobile = winW <= 900;
+
+  // ── Mobile layout: the right-side toolbar takes a fixed fraction of the
+  // virtual canvas width (MV_W = 260 out of 1920).  We scale so the full
+  // 1920-wide virtual canvas fits — game content naturally lives in the left
+  // portion and the toolbar panel occupies the right portion.  Because we
+  // scale to fit the full virtual width into the full window width, there is
+  // no overlap: the toolbar fraction of the screen equals the toolbar fraction
+  // of the virtual canvas.
+  //
+  // ── Desktop (contain) mode: scale so the full 1920×1080 virtual rect is
+  // always visible with no clipping.  Letterbox bars fill any leftover space.
+
   const scaleX = winW / VIRTUAL_W;
   const scaleY = winH / VIRTUAL_H;
-  const scale  = Math.min(scaleX, scaleY);   // contain — nothing cropped
+  const scale  = isMobile
+    ? scaleX                          // stretch full width on mobile (toolbar shares canvas)
+    : Math.min(scaleX, scaleY);       // contain on desktop — nothing cropped
 
   const cssW = Math.round(VIRTUAL_W * scale);
   const cssH = Math.round(VIRTUAL_H * scale);
@@ -81,8 +93,8 @@ function resize() {
   // Centre the virtual rect within the canvas element (which fills the viewport).
   const canvasCssW = winW;
   const canvasCssH = winH;
-  const offsetX = Math.round((canvasCssW - cssW) / 2);
-  const offsetY = Math.round((canvasCssH - cssH) / 2);
+  const offsetX = isMobile ? 0 : Math.round((canvasCssW - cssW) / 2);
+  const offsetY = isMobile ? Math.round((canvasCssH - cssH) / 2) : Math.round((canvasCssH - cssH) / 2);
 
   // Physical pixel size of the canvas — drives crispness on high-DPI displays
   canvas.width  = Math.round(canvasCssW * dpr);
@@ -102,8 +114,6 @@ function resize() {
   viewport = { cssW, cssH, scale, offsetX, offsetY, dpr };
 
   // Notify toolbar of the new viewport so it can switch layout modes.
-  // gameManager.toolbar may be null if no level is loaded yet — that's fine;
-  // setViewport() is also called inside loadInventory via _buildSlots.
   if (gameManager?.toolbar) {
     gameManager.toolbar.setViewport(winW, winH);
   }
@@ -111,7 +121,7 @@ function resize() {
   gameManager?.setViewportSize(winW, winH);
 
   console.log(
-    `[resize] window=${winW}×${winH}  dpr=${dpr}  ` +
+    `[resize] window=${winW}×${winH}  dpr=${dpr}  mobile=${isMobile}  ` +
     `game=${cssW}×${cssH}  bars=(${offsetX}px L/R, ${offsetY}px T/B)`
   );
 }
@@ -167,11 +177,18 @@ inputHandler.on('tap', ({ x, y }) => {
     const im = gameManager.itemManager;
     const tb = gameManager.toolbar;
 
+    // RunButton gets first priority — it sits in the top-right and on mobile
+    // its area overlaps the toolbar panel region.  Check it before toolbar.
+    const rb = gameManager.runButton;
+    if (rb?._hitTest(x, y)) {
+      rb._triggerPress();
+      return;
+    }
+
     // Toolbar panel absorbs taps (Toolbar manages drag-from-slot itself).
     if (tb?.hitTest(x, y)) return;
 
-    // RunButton handles launchSimulation via its own 'tap' listener —
-    // we only need to do item interaction here.
+    // Item interaction.
     if (im) {
       // 1. Try activating a handle (rotate / remove) on the selected item.
       const handle = im.tryHandleAt(x, y);

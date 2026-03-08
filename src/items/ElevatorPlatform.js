@@ -26,8 +26,10 @@ const PLAT_H   = 14;   // platform deck thickness
 const TRACK_H  = 200;  // maximum travel height
 const TOTAL_H  = TRACK_H + PLAT_H;  // visual/placement height
 
-// Elevator speed (px/s upward)
-const RISE_SPEED = 150;
+// Elevator speed (px/s upward and downward)
+const RISE_SPEED   = 150;
+// Seconds the platform waits at the top before descending
+const TOP_HOLD_SEC = 3;
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
 const C = {
@@ -63,10 +65,14 @@ export class ElevatorPlatform extends Item {
 
     /** Current platform Y offset from base (0 = bottom, TRACK_H = top) */
     this._riseAmount = 0;
-    /** True while platform is moving */
+    /** True while platform is rising */
     this._rising = false;
-    /** True once it has reached the top */
+    /** True while platform is descending back to bottom */
+    this._descending = false;
+    /** True once it has reached the top (waiting to descend) */
     this._atTop  = false;
+    /** Countdown timer while holding at the top (seconds) */
+    this._topHoldTimer = 0;
     /** The squirrel currently riding the platform */
     this._rider   = null;
     /** Unique audio key for the elevator hum loop */
@@ -119,13 +125,15 @@ export class ElevatorPlatform extends Item {
    * begins with the platform at the bottom of the track.
    */
   stopRun() {
-    if (this._rising) {
+    if (this._rising || this._descending) {
       getAudioManager().stopElevatorHum(this._audioKey);
     }
-    this._riseAmount = 0;
-    this._rising     = false;
-    this._atTop      = false;
-    this._rider      = null;
+    this._riseAmount    = 0;
+    this._rising        = false;
+    this._descending    = false;
+    this._atTop         = false;
+    this._topHoldTimer  = 0;
+    this._rider         = null;
   }
 
   // ─── Placement validation ─────────────────────────────────────────────────
@@ -154,9 +162,10 @@ export class ElevatorPlatform extends Item {
   // ─── Squirrel interaction ─────────────────────────────────────────────────
 
   onSquirrelContact(squirrel) {
-    if (this._atTop) return;           // already at top — do nothing
+    if (this._atTop) return;           // holding at top — do nothing
+    if (this._descending) return;      // going down — squirrel walks off naturally
     if (this._rider) return;           // already carrying someone
-    if (squirrel.vy < 0) return;       // rising — ignore
+    if (squirrel.vy < 0) return;       // squirrel is rising — ignore
     if (this._rising) return;          // already in motion
 
     // Squirrel steps on — start rising
@@ -170,33 +179,61 @@ export class ElevatorPlatform extends Item {
   // ─── Update ──────────────────────────────────────────────────────────────
 
   update(dt) {
-    if (!this._rising) return;
+    // ── RISING ────────────────────────────────────────────────────────────
+    if (this._rising) {
+      const delta = RISE_SPEED * dt;
+      this._riseAmount = Math.min(this._riseAmount + delta, TRACK_H);
 
-    const delta = RISE_SPEED * dt;
-    this._riseAmount = Math.min(this._riseAmount + delta, TRACK_H);
+      // Carry the rider
+      if (this._rider) {
+        const surfY = this.platformSurfaceY;
+        this._rider.y  = surfY;
+        this._rider.vy = 0;
+        this._rider._grounded = true;
+      }
 
-    // Carry the rider
-    if (this._rider) {
-      const surfY = this.platformSurfaceY;
-      this._rider.y  = surfY;
-      this._rider.vy = 0;
-      this._rider._grounded = true;
+      // Reached the top — release squirrel, start hold timer
+      if (this._riseAmount >= TRACK_H) {
+        this._rising       = false;
+        this._atTop        = true;
+        this._topHoldTimer = 0;
+        getAudioManager().stopElevatorHum(this._audioKey);
+
+        if (this._rider) {
+          const sq = this._rider;
+          this._rider = null;
+          if (sq.state === 'RIDING') {
+            sq._enterState('WALKING');
+          }
+          console.log('[ElevatorPlatform] reached top — releasing squirrel');
+        }
+      }
+      return;
     }
 
-    // Check if reached the top
-    if (this._riseAmount >= TRACK_H) {
-      this._rising  = false;
-      this._atTop   = true;
-      getAudioManager().stopElevatorHum(this._audioKey);
+    // ── HOLDING AT TOP ────────────────────────────────────────────────────
+    if (this._atTop) {
+      this._topHoldTimer += dt;
+      if (this._topHoldTimer >= TOP_HOLD_SEC) {
+        // Begin descent
+        this._atTop      = false;
+        this._descending = true;
+        getAudioManager().startElevatorHum(this._audioKey);
+        console.log('[ElevatorPlatform] descending');
+      }
+      return;
+    }
 
-      if (this._rider) {
-        // Release squirrel — let it walk off
-        const sq = this._rider;
-        this._rider = null;
-        if (sq.state === 'RIDING') {
-          sq._enterState('WALKING');
-        }
-        console.log('[ElevatorPlatform] reached top — releasing squirrel');
+    // ── DESCENDING ────────────────────────────────────────────────────────
+    if (this._descending) {
+      const delta = RISE_SPEED * dt;
+      this._riseAmount = Math.max(this._riseAmount - delta, 0);
+
+      if (this._riseAmount <= 0) {
+        // Back at bottom — ready to be used again
+        this._descending = false;
+        getAudioManager().stopElevatorHum(this._audioKey);
+        console.log('[ElevatorPlatform] back at bottom — ready');
       }
     }
   }

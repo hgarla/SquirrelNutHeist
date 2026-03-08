@@ -18,7 +18,7 @@ const JAR_W       = 80;   // jar body width
 const JAR_H       = 90;   // jar body height (without lid)
 const LID_W       = 90;
 const LID_H       = 16;
-const COLLECT_R   = 70;   // proximity radius for squirrel to trigger collection
+const COLLECT_R   = 110;  // proximity radius for squirrel to trigger collection
 
 // ─── Colours ─────────────────────────────────────────────────────────────────
 const C = {

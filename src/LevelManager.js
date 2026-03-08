@@ -22,8 +22,8 @@
  *   lm.currentLevel           // full level definition object
  *   lm.currentIndex           // 0-based
  *   lm.currentId              // 1-based
- *   lm.totalLevels            // 5
- *   lm.isLastLevel            // true on level 5
+ *   lm.totalLevels            // 10
+ *   lm.isLastLevel            // true on level 10
  *   lm.isComplete(id)         // true if level `id` has been beaten
  *   lm.bestScore(id)          // highest score achieved, or 0
  *

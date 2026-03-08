@@ -26,8 +26,9 @@ import { triggerScreenShake } from '../screenShake.js';
 const W = 100;
 const H = 80;
 
-// Rotation steps: RIGHT (0), LEFT (π)
-const STEPS = [0, Math.PI];
+// Rotation steps: both at angle 0 so the canvas is never flipped upside-down.
+// Direction (LEFT vs RIGHT) is tracked separately via this._dir.
+const STEPS = [0, 0];
 
 // Physics of the launch — tuned so the arc reaches ~250 px peak over ~300 px
 // Using vy² = 2·g·h  →  vy = sqrt(2·800·250) ≈ 632 px/s upward
@@ -91,11 +92,24 @@ export class Catapult extends Item {
 
     /** The squirrel currently being loaded (held still) */
     this._loadedSquirrel = null;
+
+    /**
+     * Launch direction: +1 = fires RIGHT, -1 = fires LEFT.
+     * Toggled by rotate() instead of using canvas angle, so the
+     * catapult art is never drawn upside-down.
+     */
+    this._dir = 1;
   }
 
   get type()          { return 'catapult'; }
   get label()         { return 'Catapult'; }
   get rotationSteps() { return STEPS; }
+
+  /** Override rotate() to toggle direction instead of rotating the canvas. */
+  rotate() {
+    super.rotate();          // advances _rotationIndex (stays at 0 for both steps)
+    this._dir *= -1;         // flip LEFT ↔ RIGHT
+  }
 
   // ─── Placement validation ─────────────────────────────────────────────────
 
@@ -200,7 +214,7 @@ export class Catapult extends Item {
     getAudioManager().playCatapultLaunch();
 
     // Direction based on catapult rotation
-    const dir = Math.cos(this.angle) >= 0 ? 1 : -1;
+    const dir = this._dir;
     sq.vx = LAUNCH_VX * dir;
     sq.vy = LAUNCH_VY;
     sq._grounded = false;
@@ -220,7 +234,7 @@ export class Catapult extends Item {
    * The bucket is at the tip of the arm when cocked.
    */
   _getBucketWorldPos() {
-    const dir = Math.cos(this.angle) >= 0 ? 1 : -1;
+    const dir = this._dir;
     // Arm tip when cocked: above and slightly behind the catapult
     return {
       x: this.x - dir * 20,
@@ -235,7 +249,7 @@ export class Catapult extends Item {
     const hh = H / 2;
 
     // Direction: 1=right, -1=left
-    const dir = Math.cos(this.angle) >= 0 ? 1 : -1;
+    const dir = this._dir;
 
     // ── Wheels ──
     this._drawWheel(ctx, -hw + 18, hh - 18, 18);

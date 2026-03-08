@@ -1,22 +1,21 @@
 /**
  * BackgroundRenderer.js
  *
- * Draws a fully procedural, cartoon-style backyard scene as the static
- * background layer.  All rendering is pure Canvas 2D — no image files.
+ * Draws the game background.  Supports two modes:
  *
- * Art style: bright saturated colours, thick dark outlines on all major
- * shapes, gradient fills with light-source highlights, drop shadows,
- * chunky rounded proportions — matching a modern animated game look.
+ *   IMAGE MODE  — If a background image is found at /assets/background.png
+ *                 (or .jpg / .webp), it is drawn stretched to fill the full
+ *                 1920×1080 virtual canvas.  Animated grass tufts and flowers
+ *                 are drawn on top so the scene stays lively.
  *
- * Scene layers (back → front):
- *   1. Sky gradient
- *   2. Clouds
- *   3. Distant tree-line / bush silhouettes
- *   4. House (partially visible, background-left)
- *   5. Large oak tree (right side — Fort Knox will hang here)
- *   6. Wooden fence (mid-background)
- *   7. Ground / grass strip
- *   8. Grass tufts & flowers
+ *   PROCEDURAL  — Fully Canvas-2D cartoon backyard (sky, sun, clouds, trees,
+ *                 house, fence, ground).  Used automatically if the image has
+ *                 not loaded yet or is absent.
+ *
+ * To switch to IMAGE MODE: drop your background file into the
+ *   public/assets/  folder and name it  background.png  (or .jpg / .webp).
+ *   Vite serves public/ at the web root, so the path /assets/background.png
+ *   will resolve correctly in both dev and the built dist/.
  *
  * All coordinates are in the virtual 1920×1080 space.
  */
@@ -186,6 +185,10 @@ export const GROUND_Y = 830;
 
 // ─── BackgroundRenderer class ─────────────────────────────────────────────────
 
+// ─── Background image path ────────────────────────────────────────────────────
+// Change this constant to match your file name if you use .jpg or .webp.
+const BG_IMAGE_SRC = '/assets/background.jpg';
+
 export class BackgroundRenderer {
   constructor() {
     this._clouds     = this._genClouds();
@@ -195,6 +198,17 @@ export class BackgroundRenderer {
 
     /** Total elapsed time — drives parallax and sway animations */
     this._t = 0;
+
+    // ── Background image (IMAGE MODE) ──────────────────────────────────────
+    // Attempt to load the custom background.  If the file is absent the Image
+    // element's onerror fires and we fall back to the procedural scene.
+    this._bgImage  = null;   // set to HTMLImageElement once loaded
+    this._bgFailed = false;  // true if the image 404'd or failed to decode
+
+    const img = new Image();
+    img.onload  = () => { this._bgImage = img; };
+    img.onerror = () => { this._bgFailed = true; };
+    img.src = BG_IMAGE_SRC;
   }
 
   // ─── Public ────────────────────────────────────────────────────────────────
@@ -206,16 +220,31 @@ export class BackgroundRenderer {
    */
   draw(ctx, dt = 0) {
     this._t += dt;
-    this._drawSky(ctx);
-    this._drawSun(ctx);
-    this._drawClouds(ctx);
-    this._drawFarTrees(ctx);
-    this._drawHouse(ctx);
-    this._drawFence(ctx);
-    this._drawBigTree(ctx);
-    this._drawGround(ctx);
-    this._drawGrassTufts(ctx);
-    this._drawFlowers(ctx);
+
+    if (this._bgImage) {
+      // ── IMAGE MODE ──────────────────────────────────────────────────────
+      // Draw the custom photo/illustration scaled to fill the entire virtual
+      // canvas (1920×1080).  The image covers everything including the sky.
+      ctx.drawImage(this._bgImage, 0, 0, VW, VH);
+
+      // Still draw the animated ground, grass tufts and flowers on top so
+      // the scene feels alive and the gameplay surface is consistent.
+      this._drawGround(ctx);
+      this._drawGrassTufts(ctx);
+      this._drawFlowers(ctx);
+    } else {
+      // ── PROCEDURAL MODE ─────────────────────────────────────────────────
+      this._drawSky(ctx);
+      this._drawSun(ctx);
+      this._drawClouds(ctx);
+      this._drawFarTrees(ctx);
+      this._drawHouse(ctx);
+      this._drawFence(ctx);
+      this._drawBigTree(ctx);
+      this._drawGround(ctx);
+      this._drawGrassTufts(ctx);
+      this._drawFlowers(ctx);
+    }
   }
 
   // ─── Layer: Sky ────────────────────────────────────────────────────────────

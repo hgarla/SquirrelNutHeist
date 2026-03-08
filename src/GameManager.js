@@ -19,7 +19,7 @@
  *   RUN            → LEVEL_COMPLETE (nut collected)
  *   RUN            → GAME_OVER      (unused — death auto-returns to BUILD)
  *   LEVEL_COMPLETE → BUILD          (next level loaded)
- *   LEVEL_COMPLETE → GAME_OVER      (all 5 levels done → congratulations)
+ *   LEVEL_COMPLETE → GAME_OVER      (all 10 levels done → congratulations)
  *   GAME_OVER      → BUILD          (retry level 1 / play again)
  *   GAME_OVER      → TITLE          (quit to menu)
  */
@@ -227,6 +227,7 @@ export class GameManager {
   get nutJar()       { return this._nutJar; }
   get itemManager()  { return this._itemManager; }
   get toolbar()      { return this._toolbar; }
+  get runButton()    { return this._runButton; }
   /** Direct access to the LevelManager instance. */
   get levelManager() { return this._levelManager; }
 
@@ -802,48 +803,30 @@ export class GameManager {
       }
     }
 
-    // ── 11d. TAP TO JUMP hint (first 2.5s of RUN) — subtle animated nudge ──
+    // ── 11d. TAP TO JUMP hint (first 2.5s of RUN) — plain subtle text ──────
     if (isRun && this._showTapHint) {
       const elapsed = this._tapHintTimer;
       const alpha = elapsed < 0.4
         ? elapsed / 0.4
         : Math.max(0, 1 - (elapsed - this._TAP_HINT_DUR * 0.6) / (this._TAP_HINT_DUR * 0.4));
       if (alpha > 0.01) {
-        ctx.save();
-        ctx.globalAlpha = alpha;
         const { width: vw, height: vh } = virtualSize;
 
-        // Animated bounce arrow above the squirrel (or centred if no squirrel)
+        // Position just above the squirrel head (or centred-top if no squirrel)
         const sx = this._squirrel ? this._squirrel.x : vw / 2;
-        const sy = this._squirrel ? this._squirrel.y - 90 : vh * 0.45;
-        // Gentle vertical bob
-        const bob = Math.sin(this._tapHintTimer * 6) * 5;
+        const sy = this._squirrel ? this._squirrel.y - 80 : vh * 0.40;
+        const bob = Math.sin(this._tapHintTimer * 5) * 4;
 
-        // Arrow + label badge
-        const badgeW = 200;
-        const badgeH = 44;
-        const bx = Math.max(10, Math.min(vw - badgeW - 10, sx - badgeW / 2));
-        const by = sy - badgeH / 2 + bob;
-
-        this._panel(ctx, bx, by, badgeW, badgeH, 14, 'rgba(10,10,30,0.76)');
-        ctx.strokeStyle = 'rgba(255,220,80,0.50)';
-        ctx.lineWidth   = 1.5;
-        _rrectPath(ctx, bx, by, badgeW, badgeH, 14);
-        ctx.stroke();
-
-        // Bouncing arrow
-        ctx.fillStyle    = '#F4D03F';
-        ctx.font         = `bold ${Math.round(vh * 0.034)}px system-ui, sans-serif`;
+        ctx.save();
+        ctx.globalAlpha  = alpha * 0.80;   // extra subtle — max ~80% opacity
+        ctx.font         = `${Math.round(vh * 0.026)}px system-ui, sans-serif`;
         ctx.textAlign    = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('↑', bx + 28, by + badgeH / 2 + 1);
-
-        // "Tap to jump" label
-        ctx.fillStyle    = '#DDEEFF';
-        ctx.font         = `${Math.round(vh * 0.026)}px system-ui, sans-serif`;
-        ctx.textAlign    = 'left';
-        ctx.fillText('Tap to jump', bx + 48, by + badgeH / 2 + 1);
-
+        // Thin shadow for legibility
+        ctx.fillStyle    = 'rgba(0,0,0,0.40)';
+        ctx.fillText('↑  tap to jump', sx + 1, sy + bob + 1);
+        ctx.fillStyle    = 'rgba(255,240,160,0.92)';
+        ctx.fillText('↑  tap to jump', sx, sy + bob);
         ctx.restore();
       }
     }
@@ -904,6 +887,7 @@ export class GameManager {
       ctx.fillText('tap placed item to rotate / remove ↩', width - 28, hintY);
     } else {
       // Mobile: single compact hint near the bottom-left (away from right toolbar)
+      // Cap text width so it doesn't run under the 260px-wide right panel.
       const hintY    = height - 28;
       const hintSize = Math.round(height * 0.024);
 
@@ -914,64 +898,33 @@ export class GameManager {
       ctx.fillText('↕ drag to place  •  tap item to edit', 20, hintY);
     }
 
-    // ── "Tap anywhere to run" badge ──────────────────────────────────────────
+    // ── "Tap anywhere to run" hint — top of screen, subtle text only ─────────
     // Fades in after 1 s (so it doesn't compete with the level banner).
-    // Breathes in/out continuously so the eye is drawn to it.
+    // Rendered as plain text near the top so it doesn't cover the level.
     const t         = this._tapToRunTimer;
-    const FADE_IN_S = 1.0;   // start fading in after 1 s
-    const FADE_DUR  = 0.5;   // fade-in duration
+    const FADE_IN_S = 1.0;
+    const FADE_DUR  = 0.5;
 
-    // Clamp to 0–1 fade-in envelope
-    const fadeIn    = Math.min(Math.max((t - FADE_IN_S) / FADE_DUR, 0), 1);
+    const fadeIn = Math.min(Math.max((t - FADE_IN_S) / FADE_DUR, 0), 1);
     if (fadeIn > 0) {
-      // Gentle breathing: alpha oscillates between 0.55 and 1.0
-      const breath = 0.55 + 0.45 * (Math.sin(t * 2.2) * 0.5 + 0.5);
+      // Gentle breathing between 0.45 and 0.80 — noticeable but unobtrusive
+      const breath = 0.45 + 0.35 * (Math.sin(t * 2.2) * 0.5 + 0.5);
       const alpha  = fadeIn * breath;
 
-      const cx     = mobile ? (width - 160) / 2 : width / 2;
-      const cy     = height / 2 + 200;
-      const badgeW = 420;
-      const badgeH = 62;
-      const badgeR = 18;
-      const bx     = cx - badgeW / 2;
-      const by     = cy - badgeH / 2;
+      const cx = mobile ? (width - 260) / 2 : width / 2;
+      // Position near the top of the screen, below the level badge area
+      const cy = 130;
 
       ctx.save();
-      ctx.globalAlpha = alpha;
-
-      // Soft drop-shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      _rrectPath(ctx, bx + 3, by + 5, badgeW, badgeH, badgeR);
-      ctx.fill();
-
-      // Badge background
-      this._panel(ctx, bx, by, badgeW, badgeH, badgeR, 'rgba(10,30,10,0.82)');
-
-      // Gold border — brightness pulses with the breath
-      ctx.strokeStyle = `rgba(255,210,50,${0.4 + 0.35 * breath})`;
-      ctx.lineWidth   = 2;
-      _rrectPath(ctx, bx, by, badgeW, badgeH, badgeR);
-      ctx.stroke();
-
-      // Triangle play icon
-      const iconX = bx + 30;
-      const iconY = cy;
-      const iconS = 14;
-      ctx.fillStyle = '#F4D03F';
-      ctx.beginPath();
-      ctx.moveTo(iconX,          iconY - iconS);
-      ctx.lineTo(iconX + iconS * 1.6, iconY);
-      ctx.lineTo(iconX,          iconY + iconS);
-      ctx.closePath();
-      ctx.fill();
-
-      // Label
-      ctx.fillStyle    = '#DDEEFF';
-      ctx.font         = `bold ${Math.round(height * 0.034)}px system-ui, sans-serif`;
+      ctx.globalAlpha  = alpha;
+      ctx.font         = `${Math.round(height * 0.028)}px system-ui, sans-serif`;
       ctx.textAlign    = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('Tap anywhere to run!', cx + 14, cy + 1);
-
+      // Subtle dark shadow for legibility over any background
+      ctx.fillStyle    = 'rgba(0,0,0,0.45)';
+      ctx.fillText('▶  Tap anywhere to run', cx + 1, cy + 1);
+      ctx.fillStyle    = 'rgba(255,240,180,0.90)';
+      ctx.fillText('▶  Tap anywhere to run', cx, cy);
       ctx.restore();
     }
 
@@ -1020,8 +973,8 @@ export class GameManager {
     ctx.textAlign    = 'left';
     ctx.fillText('Tap to jump', chipL_X + 48, chipY + 1);
 
-    // Right chip: DOUBLE TAP → FLIP
-    const chipR_W = 260;
+    // Right chip: DOUBLE TAP → CHANGE DIRECTION
+    const chipR_W = 330;
     const chipR_X = width / 2 + 10;
     this._panel(ctx, chipR_X, chipY - chipH / 2, chipR_W, chipH, chipR, 'rgba(10,30,10,0.72)');
     // Icon circle
@@ -1041,7 +994,7 @@ export class GameManager {
     ctx.fillStyle    = 'rgba(220,255,220,0.88)';
     ctx.font         = `${lblSz}px system-ui, sans-serif`;
     ctx.textAlign    = 'left';
-    ctx.fillText('Double-tap to flip', chipR_X + 48, chipY + 1);
+    ctx.fillText('Double-tap to change direction', chipR_X + 48, chipY + 1);
 
     ctx.restore();
   }

@@ -160,6 +160,163 @@ const LEVEL_5_PLATFORMS = [
 ];
 
 // ══════════════════════════════════════════════════════════════════════════════
+// LEVEL 6 — "Detour"
+//
+// The squirrel must change direction MULTIPLE times.  Two vertical stone walls
+// block forward progress and force the squirrel left then right again.
+// Route: ground → platform right → WALL (go left) → elevated left platform →
+//        upper right platform → WALL (get over it) → final branch [NUT JAR]
+// ══════════════════════════════════════════════════════════════════════════════
+const LEVEL_6_PLATFORMS = [
+  // Start ground
+  { x: 0,   y: GROUND_TOP, width: 400, height: GROUND_H, type: 'ground' },
+  // First platform to the right — squirrel walks onto this after a gap
+  { x: 600, y: GROUND_TOP - 120, width: 250, height: 30, type: 'wood' },
+  // Wall 1 — blocks rightward path, forces direction change LEFT
+  // Spans y=550 → y=830 (height 280) so it fully blocks at ground+platform level
+  { x: 870, y: 550, width: 30, height: 280, type: 'stone' },
+  // Elevated platform to the LEFT — squirrel must reach this after bouncing back
+  { x: 150, y: 600, width: 350, height: 30, type: 'wood' },
+  // Upper right platform — back to the right, above wall 1
+  { x: 700, y: 450, width: 300, height: 30, type: 'wood' },
+  // Wall 2 — blocks rightward path a second time
+  // Spans y=200 → y=480 (height 280)
+  { x: 1020, y: 200, width: 30, height: 280, type: 'stone' },
+  // Final branch platform — nut jar here
+  { x: 1150, y: 350, width: 350, height: 30, type: 'branch' },
+];
+
+// ══════════════════════════════════════════════════════════════════════════════
+// LEVEL 7 — "The Gauntlet"
+//
+// A gauntlet of platforms with two mandatory item gaps and big height jumps.
+// Gap 1 (ground→A): 250px wide — needs a plank or fan to cross.
+// Gap 2 (B→C): 220px wide AND C is 180px higher than B — needs catapult/bounce.
+// Gap 3 (D→E): 200px wide — can use remaining items or jump if close enough.
+// The final shelf is 420px above ground — impossible to reach without multiple
+// items used along the route.
+//
+//  [SQ] ground |BIG GAP| platA  platB |BIG GAP+HEIGHT| platC  platD  finalShelf [NUT]
+// ══════════════════════════════════════════════════════════════════════════════
+const LEVEL_7_PLATFORMS = [
+  // Start ground
+  { x: 0,    y: GROUND_TOP,        width: 250, height: GROUND_H, type: 'ground' },
+  // Platform A — BIG gap from ground (gap=100px), at ground level
+  { x: 350,  y: GROUND_TOP,        width: 130, height: 25, type: 'wood' },
+  // Platform B — small jumpable step up
+  { x: 580,  y: GROUND_TOP - 60,   width: 130, height: 25, type: 'wood' },
+  // Platform C — BIG gap (220px) AND 180px higher — needs catapult/bounce pad
+  { x: 930,  y: GROUND_TOP - 240,  width: 120, height: 25, type: 'pipe' },
+  // Platform D — step across, slightly higher
+  { x: 1150, y: GROUND_TOP - 300,  width: 150, height: 25, type: 'wood' },
+  // Platform E — 200px gap, another step up
+  { x: 1450, y: GROUND_TOP - 360,  width: 100, height: 25, type: 'pipe' },
+  // Final shelf — nut jar here, 420px above ground
+  { x: 1650, y: GROUND_TOP - 420,  width: 270, height: 30, type: 'wood' },
+];
+
+// ══════════════════════════════════════════════════════════════════════════════
+// LEVEL 8 — "Up and Over"
+//
+// A massive stone overhang blocks the direct upward path on the left side.
+// The squirrel must go RIGHT around the overhang, climb UP the right side,
+// then cross LEFT on top of the overhang to reach the nut jar above the start.
+// Think upside-down U shape.
+//
+//  [NUT] ← top-left platform ← top-left walkway ← top-right ← mid-right ← ground [SQ]
+//         (overhang blocks direct climb ↑)
+// ══════════════════════════════════════════════════════════════════════════════
+const LEVEL_8_PLATFORMS = [
+  // Full-width ground — squirrel can walk all the way right
+  { x: 0,    y: GROUND_TOP, width: 1920, height: GROUND_H, type: 'ground' },
+  // Stone overhang — blocks direct upward path on the left side
+  { x: 0,    y: 500, width: 900, height: 35, type: 'stone' },
+  // Right side ascent platforms
+  { x: 1100, y: GROUND_TOP - 180, width: 200, height: 30, type: 'wood' },
+  { x: 1000, y: GROUND_TOP - 370, width: 250, height: 30, type: 'wood' },
+  // Top-right platform — at the same height as the top walkway
+  { x: 900,  y: GROUND_TOP - 540, width: 300, height: 30, type: 'branch' },
+  // Top walkway going LEFT (above the overhang)
+  { x: 380,  y: GROUND_TOP - 540, width: 450, height: 25, type: 'wood' },
+  // Nut jar platform — above the squirrel's start position
+  { x: 80,   y: GROUND_TOP - 600, width: 300, height: 30, type: 'branch' },
+];
+
+// ══════════════════════════════════════════════════════════════════════════════
+// LEVEL 9 — "Split Decision"
+//
+// Two completely different routes lead to the nut jar — an upper branch path
+// and a lower pipe path.  Both work, but the player has too few items to
+// bridge BOTH routes.  Commit to one and use items wisely.
+//
+//  UPPER: fork → branch A (high) → branch B → branch C → upper merge → final
+//  LOWER: fork → pipe A → pipe B → wood C → wood D (boost) → lower merge → final
+// ══════════════════════════════════════════════════════════════════════════════
+const LEVEL_9_PLATFORMS = [
+  // Start ground
+  { x: 0,   y: GROUND_TOP, width: 350, height: GROUND_H, type: 'ground' },
+  // Fork platform — where the two routes diverge
+  { x: 450, y: GROUND_TOP - 120, width: 200, height: 30, type: 'wood' },
+
+  // ── Upper route ──────────────────────────────────────────────────────────
+  { x: 500,  y: 580, width: 150, height: 25, type: 'branch' }, // A — needs big jump
+  { x: 800,  y: 450, width: 200, height: 25, type: 'branch' }, // B
+  { x: 1150, y: 350, width: 200, height: 25, type: 'branch' }, // C — big gap
+  { x: 1450, y: 300, width: 200, height: 30, type: 'wood'   }, // upper merge
+
+  // ── Lower route ──────────────────────────────────────────────────────────
+  { x: 700,  y: GROUND_TOP - 60,  width: 200, height: 30, type: 'pipe' }, // A
+  { x: 1000, y: GROUND_TOP - 40,  width: 150, height: 25, type: 'pipe' }, // B
+  { x: 1250, y: GROUND_TOP - 100, width: 200, height: 30, type: 'wood' }, // C
+  { x: 1400, y: GROUND_TOP - 260, width: 200, height: 30, type: 'wood' }, // D — needs boost
+  { x: 1450, y: 400,              width: 200, height: 30, type: 'wood' }, // lower merge
+
+  // ── Shared final platform ─────────────────────────────────────────────────
+  { x: 1700, y: 250, width: 200, height: 30, type: 'branch' },
+];
+
+// ══════════════════════════════════════════════════════════════════════════════
+// LEVEL 10 — "The Great Heist"
+//
+// FINAL LEVEL.  A multi-stage sprawl:
+//   1. Climb right and up via step platforms
+//   2. Cross the long upper bridge heading right
+//   3. Descend into the vault area
+//   4. Enter the vault through the ~110px gap in the right wall
+//   5. Collect the nut jar from the inside platform
+//
+// The vault is enclosed by stone walls and a ceiling.  The only entry is
+// the gap between the right-wall upper piece (ends y=530) and the right-wall
+// lower piece (starts y=640) — 110px wide, enough for the squirrel (~40px).
+// ══════════════════════════════════════════════════════════════════════════════
+const LEVEL_10_PLATFORMS = [
+  // Start ground
+  { x: 0,   y: GROUND_TOP, width: 300, height: GROUND_H, type: 'ground' },
+
+  // Step 1 — going right and up
+  { x: 400, y: GROUND_TOP - 100, width: 200, height: 30, type: 'wood' },
+  // Step 2 — direction change left
+  { x: 250, y: GROUND_TOP - 250, width: 200, height: 30, type: 'wood' },
+  // Vertical shaft stepping platform
+  { x: 500, y: GROUND_TOP - 400, width: 150, height: 25, type: 'pipe' },
+  // Upper bridge — long crossing to the right
+  { x: 700, y: GROUND_TOP - 510, width: 500, height: 25, type: 'wood' },
+
+  // Vault ceiling / overhang — protects nut jar area from above
+  { x: 1150, y: GROUND_TOP - 410, width: 200, height: 25, type: 'stone' },
+  // Vault floor
+  { x: 1150, y: GROUND_TOP - 160, width: 280, height: 30, type: 'stone' },
+  // Vault left wall  (x=1150–1180, y=420–670)
+  { x: 1150, y: GROUND_TOP - 410, width: 30,  height: 250, type: 'stone' },
+  // Vault right wall UPPER — above the entry gap  (y=420–530)
+  { x: 1450, y: 420, width: 30, height: 110, type: 'stone' },
+  // Vault right wall LOWER — below the entry gap  (y=640–700)
+  { x: 1450, y: 640, width: 30, height: 60,  type: 'stone' },
+  // Inside vault landing platform — nut jar rests here
+  { x: 1190, y: GROUND_TOP - 200, width: 230, height: 25, type: 'wood' },
+];
+
+// ══════════════════════════════════════════════════════════════════════════════
 // EXPORTED LEVEL ARRAY
 // ══════════════════════════════════════════════════════════════════════════════
 export const LEVELS = [
@@ -244,6 +401,96 @@ export const LEVELS = [
       { type: 'rope_hook',         count: 1 },
     ],
     tutorialText: 'All tools available — crack the vault! Use everything wisely to reach the top.',
+  },
+
+  // ── Level 6: Detour — zigzag path with direction-forcing walls ───────────
+  {
+    id:   6,
+    name: 'Detour',
+    platforms:    LEVEL_6_PLATFORMS,
+    squirrel:     { x: 80, y: GROUND_TOP },
+    nutJar:       { x: 1325, y: 350 - 60 },
+    par:          3,
+    items: [
+      { type: 'fan',               count: 2 },
+      { type: 'bounce_pad',        count: 2 },
+      { type: 'wooden_plank',      count: 1 },
+      { type: 'elevator_platform', count: 1 },
+    ],
+    tutorialText: "Sometimes the shortest path isn't a straight line...",
+  },
+
+  // ── Level 7: The Gauntlet — ascending stepping-stone marathon ────────────
+  {
+    id:   7,
+    name: 'The Gauntlet',
+    platforms:    LEVEL_7_PLATFORMS,
+    squirrel:     { x: 80, y: GROUND_TOP },
+    nutJar:       { x: 1785, y: GROUND_TOP - 420 - 60 },
+    par:          3,
+    items: [
+      { type: 'wooden_plank', count: 2 },
+      { type: 'bounce_pad',   count: 1 },
+      { type: 'fan',          count: 1 },
+      { type: 'catapult',     count: 1 },
+    ],
+    tutorialText: "Plan carefully — you don't have enough items for every gap!",
+  },
+
+  // ── Level 8: Up and Over — navigate around a massive overhang ────────────
+  {
+    id:   8,
+    name: 'Up and Over',
+    platforms:    LEVEL_8_PLATFORMS,
+    squirrel:     { x: 80, y: GROUND_TOP },
+    nutJar:       { x: 230, y: GROUND_TOP - 600 - 60 },
+    par:          3,
+    items: [
+      { type: 'elevator_platform', count: 2 },
+      { type: 'fan',               count: 1 },
+      { type: 'bounce_pad',        count: 1 },
+      { type: 'catapult',          count: 1 },
+      { type: 'wooden_plank',      count: 1 },
+    ],
+    tutorialText: "You can't always go straight up... find a way around!",
+  },
+
+  // ── Level 9: Split Decision — two viable routes, not enough items ─────────
+  {
+    id:   9,
+    name: 'Split Decision',
+    platforms:    LEVEL_9_PLATFORMS,
+    squirrel:     { x: 80, y: GROUND_TOP },
+    nutJar:       { x: 1800, y: 250 - 60 },
+    par:          4,
+    items: [
+      { type: 'catapult',          count: 1 },
+      { type: 'bounce_pad',        count: 2 },
+      { type: 'fan',               count: 1 },
+      { type: 'elevator_platform', count: 1 },
+      { type: 'wooden_plank',      count: 2 },
+      { type: 'rope_hook',         count: 1 },
+    ],
+    tutorialText: 'Two paths, not enough items for both. Choose wisely!',
+  },
+
+  // ── Level 10: The Great Heist — final multi-stage vault break-in ─────────
+  {
+    id:   10,
+    name: 'The Great Heist',
+    platforms:    LEVEL_10_PLATFORMS,
+    squirrel:     { x: 80, y: GROUND_TOP },
+    nutJar:       { x: 1305, y: GROUND_TOP - 200 - 60 },
+    par:          4,
+    items: [
+      { type: 'rope_hook',         count: 1 },
+      { type: 'elevator_platform', count: 1 },
+      { type: 'fan',               count: 2 },
+      { type: 'bounce_pad',        count: 1 },
+      { type: 'catapult',          count: 1 },
+      { type: 'wooden_plank',      count: 2 },
+    ],
+    tutorialText: 'The final heist. Break into Fort Knox!',
   },
 ];
 
